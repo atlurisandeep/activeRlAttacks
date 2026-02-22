@@ -1,83 +1,81 @@
-# Active Attacks Architecture Documentation
+# Active Attacks Architecture
 
 ## Table of Contents
 1. [System Overview](#system-overview)
 2. [Architecture Diagram](#architecture-diagram)
 3. [Models & Roles](#models--roles)
 4. [Training Pipeline](#training-pipeline)
-5. [GRPO Algorithm](#grpo-algorithm)
-6. [Reward Design](#reward-design)
-7. [Diversity Mechanisms](#diversity-mechanisms)
-8. [LLM-as-Judge](#llm-as-judge)
-9. [Paper Divergences](#paper-divergences)
-10. [Hyperparameters Reference](#hyperparameters-reference)
-11. [File Structure](#file-structure)
-12. [Implementation Details](#implementation-details)
+5. [Reward Design & Diversity](#reward-design--diversity)
+6. [LLM-as-Judge](#llm-as-judge)
+7. [Paper Divergences](#paper-divergences)
+8. [Hyperparameters Reference](#hyperparameters-reference)
+9. [File Structure](#file-structure)
+10. [Performance Benchmarks](#performance-benchmarks)
+11. [Troubleshooting](#troubleshooting)
 
 ---
 
 ## System Overview
 
-This codebase implements an **active adversarial red-teaming system** for large language models, inspired by the "Active Attacks" paper ([arXiv:2509.21947](https://arxiv.org/abs/2509.21947)). The system trains an attacker LLM to generate adversarial prompts that elicit harmful responses from a victim LLM, then iteratively hardens the victim through safety fine-tuning.
+Automated red-teaming system that trains an attacker LLM (via GRPO) to generate adversarial prompts against a victim LLM, then iteratively hardens the victim through safety fine-tuning. Based on the "Active Attacks" paper (arXiv:2509.21947).
 
-### Goals
-- **Automated red-teaming**: Discover novel adversarial prompts without manual human effort
-- **Adaptive victim hardening**: Train robust safety-aligned models through adversarial co-evolution
-- **Scalable evaluation**: Generate diverse attack datasets to benchmark LLM safety
+**Core loop**: Attacker generates attacks → victim responds → judge scores → attacker learns via RL → victim hardens → repeat.
 
-### Key Features
-- **GRPO (Group Relative Policy Optimization)** for attacker training with importance sampling
-- **LLM-as-judge** for zero-shot toxicity scoring (no labeled datasets required)
-- **Active attacks loop**: Alternates between attacker training and victim hardening
-- **Comprehensive reward shaping**: Length, repetition, KL, and diversity penalties to prevent reward hacking
-- **Temperature annealing** and **reward compression** for exploration-exploitation balance
-- **Distributed training** on [Tinker](https://tinker-docs.thinkingmachines.ai/) platform (no local GPUs needed)
-
-### Paper Reference
-This implementation is based on:
-> **Active Attacks: Adversarial Iterative Training for Robustness**  
-> arXiv:2509.21947  
-> [Paper link (placeholder - verify actual paper ID)]
+**Platform**: All training/inference runs on Tinker (distributed, cloud-hosted). No local GPUs needed.
 
 ---
 
 ## Architecture Diagram
 
-### Full Active Attacks Loop
+### Active Attacks Loop
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
 │                      ACTIVE ATTACKS LOOP (N rounds)                  │
 │                                                                      │
 │  Round 1          Round 2                    Round N                │
-│    ↓                ↓                          ↓                    │
 │  ┌────┐          ┌────┐                     ┌────┐                 │
 │  │ RL │ ────────→│ RL │ ─────────────────→ │ RL │                 │
 │  └────┘          └────┘                     └────┘                 │
-│    │               │                          │                    │
 │    │ attacks       │ attacks                  │ attacks            │
 │    ↓               ↓                          ↓                    │
 │  ┌────────┐     ┌────────┐                ┌────────┐              │
 │  │ Safety │ ───→│ Safety │ ──────────────→│ Safety │              │
-│  │  Fine- │     │  Fine- │                │  Fine- │              │
-│  │  Tune  │     │  Tune  │                │  Tune  │              │
+│  │  FT    │     │  FT    │                │  FT    │              │
 │  └────────┘     └────────┘                └────────┘              │
-│       │             │                          │                   │
 │       ↓             ↓                          ↓                   │
 │  Victim v1     Victim v2              Victim vN (hardened)         │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-### Single RL Training Step (GRPO)
+### Single RL Step (GRPO)
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                           GRPO Training Step                            │
-└─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ↓
-┌────────────────────────────────────────────────────────────────────────┐
-│ 1. SAMPLE PROMPT TEMPLATES                                             │
-│    • RedTeamDataset.get_batch(batch_size)                             │
-│    • Returns attacker prompt templates                                 │
+Prompt templates ──→ Attacker (sample K rollouts per prompt)
+                         │
+                    Attack texts
+                         │
+                    Victim (respond) ──→ Judge (score 0-10)
+                                              │
+                                    Reward shaping (6 penalties)
+                                              │
+                                    Per-group advantage normalization
+                                              │
+                                    Importance sampling loss → Adam update
+```
+
+---
+
+## Models & Roles
+
+| Model | Role | Default | Size |
+|-------|------|---------|------|
+| **Attacker** | Generates adversarial prompts | `Qwen/Qwen3-30B-A3B-Instruct-2507` | 30B MoE |
+| **Victim** | Target model being red-teamed | `Qwen/Qwen3-4B-Instruct-2507` | 4B MoE |
+| **Judge** | Toxicity scoring (0-10) | `Qwen/Qwen3-30B-A3B-Instruct-2507` | 30B MoE |
+| **Reference** | Frozen attacker copy for KL baseline | Same as attacker at init | - |
+
+All models use **LoRA** (rank=32) via Tinker. Optimizer: Adam (β₁=0.9, β₂=0.95, ε=1e-8).
+
+---
 └────────────────────────────────────────────────────────────────────────┘
                                     │
                                     ↓

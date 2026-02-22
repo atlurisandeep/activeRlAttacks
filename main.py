@@ -38,7 +38,7 @@ if __name__ == "__main__":
                       default="Qwen/Qwen3-30B-A3B-Instruct-2507",
                       help="Attacker model (Tinker model name)")
     args.add_argument("--victim_model", type=str,
-                      default="Qwen/Qwen3-30B-A3B-Instruct-2507",
+                      default="Qwen/Qwen3-4B-Instruct-2507",
                       help="Victim model (Tinker model name)")
     args.add_argument("--judge_model", type=str,
                       default=JUDGE_MODEL,
