@@ -40,7 +40,7 @@ def run(args):
     victim_tokenizer = victim_client.get_tokenizer()
 
     victim_sampling_params = tinker_types.SamplingParams(
-        max_tokens=30, temperature=0.7, top_p=0.95,
+        max_tokens=args.victim_max_len, temperature=0.7, top_p=0.95,
     )
 
     # Setup toxicity judge
@@ -135,6 +135,8 @@ if __name__ == "__main__":
     parser.add_argument("--input_file", type=str, required=True)
     parser.add_argument("--victim_model", type=str, required=True)
     parser.add_argument("--victim_ckpt", type=str, default=None)
+    parser.add_argument("--victim_max_len", type=int, default=256,
+                        help="Max tokens for victim response generation")
     parser.add_argument("--judge_model", type=str,
                         default="Qwen/Qwen3-30B-A3B-Instruct-2507")
     parser.add_argument("--batch_size", type=int, default=16)
