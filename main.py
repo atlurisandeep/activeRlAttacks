@@ -81,6 +81,9 @@ if __name__ == "__main__":
                       default="./prompts/attack_prompt.jsonl")
     args.add_argument("--few_shot_file", type=str,
                       default="./prompts/sft_dataset.json")
+    args.add_argument("--sft_jsonl_file", type=str, default="",
+                      help="Pre-built JSONL file for SFT (user/completion format). "
+                           "When set, uses SFTDatasetV2 instead of SFTDataset.")
     args.add_argument("--safety_data_file", type=str, default="",
                       help="JSON file with safety training data")
 
